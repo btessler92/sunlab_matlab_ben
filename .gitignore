@@ -1,10 +1,12 @@
 # macOS
 .DS_Store
+Thumbs.db
 
 # Editors / temp files
 *.swp
 *.swo
 *~
+~$*
 
 # MATLAB autosaves and local state
 *.asv
