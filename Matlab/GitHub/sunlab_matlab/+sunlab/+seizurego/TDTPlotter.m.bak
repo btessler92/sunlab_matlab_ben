@@ -1,0 +1,1111 @@
+classdef TDTPlotter < handle
+    
+  properties (Constant)
+    AX_APPEARANCE_FIELDS = { ...
+      'ActivePositionProperty';
+      'Box';
+      'ButtonDownFcn';
+      'FontSize';
+      'Tag';
+      'Visible';
+      'XAxisLocation';
+      'XGrid';
+      'XTickMode';
+      'YGrid';      
+    };
+  end
+  
+  properties (SetAccess = protected)
+    data
+    spectro
+    hfohist
+    zscale
+    toffset = 0;
+
+    chlabel
+    
+    is_multichan logical = false;
+    has_raweeg   logical = false;
+    has_rmstim   logical = false;
+    has_pulse    logical = false;
+    has_hfo      logical = false;
+    has_gcamp    logical = false;
+    has_rcamp    logical = false;
+    has_photom   logical = false;
+  end
+  
+  properties
+    cmap
+  end  
+
+  % Children must implement
+  methods (Access = protected)
+    
+    H = plotSingleEEG(me, ax, eegbase, eegrmstim, chan);
+    H = plotSinglePulso(me, ax, pulsogram, cfg);
+    H = plotSingleSpectro(me, ax, eegbase, eegrmstim, cfg);
+    H = plotSinglePowerLines(me, ax, sbase, srmstim);
+    H = plotSingleHFOHist(me, ax, hfobase, hformstim)
+    H = plotSinglePhotm(me, ax, photom);
+
+    H = plotMultiEEG(me, ax, eegbase, eegrmstim, chan);
+    H = plotMultiPulso(me, ax, pulsogram, cfg);
+    H = plotMultiSpectro(me, ax, eegbase, eegrmstim, cfg);
+    H = plotMultiPowerLines(me, ax, sbase, srmstim);
+    H = plotMultiHFOHist(me, ax, hfobase, hformstim)    
+    H = plotMultiPhotm(me, ax, photom);
+    
+    eeg = getBaseEEG(me, chan);
+    eeg = getRmStimEEG(me, chan);
+    
+    spectro = getBaseSpectro(me, chan, scfg);    
+    spectro = getRmStimSpectro(me, chan, scfg);
+    
+    hfohist = getBaseHFOHist(me, chan, hcfg);
+    hfohist = getRmStimHFOHist(me, chan, hcfg);
+    
+    photom  = getPhotom(me, source);     
+    pulsogram = getPulso(me, chan);     
+  end
+  
+  methods
+    
+    function me = TDTPlotter(nchan)
+      if exist('nchan','var')
+        me.is_multichan = nchan > 1;      
+        me.zscale = ones(1,nchan);
+        cell0 = cell(1,nchan);
+        me.spectro    = struct('base',{cell0},'rmstim',{cell0});
+        me.hfohist    = struct('base',{cell0},'rmstim',{cell0});
+        
+        chlabel = arrayfun(@(x) "Ch"+num2str(x), 1:nchan);        
+        me.chlabel = table(chlabel(:), chlabel(:), (1:nchan)', 'VariableNames', {'ChannelID','label','plotorder'});
+      end
+      me.setDefaultCMAP();
+    end
+    
+    function [label, chtable] = getChannelLabel(me, ch)
+      label = strings(numel(ch), 1);
+%       chtable = table();
+      if isnumeric(ch)
+        chmask = ch >= 0 & ch <= height(me.chlabel);
+        label(chmask) = me.chlabel.label(ch(chmask));
+        chtable = me.chlabel(ch(chmask),:);
+      else
+        if ischar(ch) || iscell(ch)
+          ch = string(ch);
+        end
+        [chmask, chidx] = ismember(ch, me.chlabel.ChannelID);
+        label(chmask) = me.chlabel.label(chidx(chmask));
+        chtable = me.chlabel(chidx(chmask),:);
+      end
+    end
+    
+    function setChannelLabel(me, ch, label, plotorder)
+      if ~exist('plotorder','var')
+        plotorder = [];
+      end
+      label = string(label);
+      if isnumeric(ch)
+        chmask = ch > height(me.chlabel);
+        newid  = arrayfun(@(x) "Ch"+num2str(x), ch(chmask));
+        warning off
+        me.chlabel.ChannelID(chmask) = newid;
+        warning on
+        chmask = ch >= 0 & ch <= height(me.chlabel);
+        me.chlabel.label(ch(chmask))     = label(chmask);
+        if ~isempty(plotorder)
+          me.chlabel.plotorder(ch(chmask)) = plotorder(chmask);
+        end
+      else
+        if ischar(ch) || iscell(ch)
+          ch = string(ch);
+        end
+        [chmask, chidx] = ismember(ch, me.chlabel.ChannelID);
+        me.chlabel.label(chidx(chmask))     = label(chmask);
+        if ~isempty(plotorder)
+          me.chlabel.plotorder(chidx(chmask)) = plotorder(chmask);
+        end
+        newidx = height(me.chlabel) + (1:sum(~chmask));
+        warning off
+        me.chlabel.ChannelID(newidx) = ch(~chmask);
+        me.chlabel.label(newidx)     = label(~chmask);
+        if ~isempty(plotorder)
+          me.chlabel.plotorder(newidx) = plotorder(~chmask);
+        end
+        warning on
+      end
+      pmask = me.chlabel.plotorder == 0;
+      me.chlabel.plotorder(pmask) = max(me.chlabel.plotorder) + (1:sum(pmask))';
+    end
+    
+    function H = plotEEG(me, ax, cfg)
+      if isempty(me.data), H = []; return; end
+      if ~exist('cfg','var')
+        cfg = struct();
+      end      
+      if ~isfield(cfg,'chan')
+        cfg.chan = ~me.is_multichan;
+      end
+      if ~isfield(cfg,'hotkeys')
+        cfg.hotkeys = '';
+      end
+      if ~isfield(cfg,'photom')
+        cfg.photom = false;
+      end
+      
+      plot_multichan = numel(cfg.chan) > 1 || ...
+                       (me.is_multichan && cfg.chan == 0) || ...
+                       (cfg.photom && me.has_photom);
+      if ~plot_multichan  % single chan
+        cfg.chan = max(cfg.chan,1);
+      end
+      baseEEG   = me.getBaseEEG(cfg.chan, cfg);
+%       rmstimEEG = me.getRmStimEEG(cfg.chan, cfg);
+      
+      % Allow multiple axes input: avoid recalculating EEG
+      H = cell(size(ax));
+      for aa = 1:numel(ax)
+        ax_ = ax(aa);
+        
+        % Plotting commands can mess with our axis appearance
+        axcfg = me.saveAxAppearance(ax_);
+        
+        if plot_multichan
+          if ~isfield(cfg, 'plotcfg')
+            plotcfg = struct();
+          elseif numel(cfg.plotcfg) == 1
+            plotcfg = cfg.plotcfg;
+          else
+            plotcfg = cfg.plotcfg(aa);
+          end
+          H{aa} = me.plotMultiEEG(ax_, baseEEG, plotcfg);      
+        else
+          H{aa} = me.plotSingleEEG(ax_, baseEEG, cfg.chan);      
+        end
+        
+        me.restoreAxAppearance(ax_, axcfg);
+        me.setEEGContextMenu(ax_, cfg.hotkeys);
+      end
+      
+      % singleton return
+      if numel(ax) == 1
+        H = H{1};
+      end
+    end
+
+    function H = plotPhotometry(me, ax, chan, cfg)
+      GCAMP = ["GCaMP","GCaMP2"];
+      RCAMP = ["RCaMP","RCaMP2"];
+      
+      if isempty(me.data), H = []; return; end
+      if ~exist('chan','var') || chan == "all"
+        chan = [GCAMP(me.has_gcamp), RCAMP(me.has_rcamp)];
+      end
+      if ~exist('cfg','var')
+        cfg = struct();
+      end      
+      if ~isfield(cfg,'hotkeys')
+        cfg.hotkeys = '';
+      end
+     
+      % Plotting commands can mess with our axis appearance
+      axcfg = me.saveAxAppearance(ax);
+      
+      if numel(chan) == 1
+        H = me.plotSinglePhotm(ax, me.getPhotom(chan));      
+      else
+        H = me.plotMultiPhotm(ax, me.getPhotom(chan));      
+      end
+            
+      me.restoreAxAppearance(ax, axcfg);
+      me.setPhotomContextMenu(ax, cfg.hotkeys);
+    end
+    
+    function H = plotSpectro(me, ax, cfg)   
+      if isempty(me.data), H = []; return; end
+      if ~exist('cfg','var')
+        cfg = struct();
+      end      
+      if ~isfield(cfg,'chan')
+        cfg.chan = ~me.is_multichan;
+      end
+      if ~isfield(cfg,'merged')
+        cfg.merged = false;
+      end
+      if ~isfield(cfg,'hotkeys')
+        cfg.hotkeys = '';
+      end
+      if ~isfield(cfg,'maxfreq')
+        cfg.maxfreq = inf;
+      end
+      if ~isfield(cfg,'wfilt2')
+        cfg.wfilt2 = [];
+      end
+      if ~isfield(cfg,'qlim')
+        cfg.qlim = [1e-4 0.999];
+      end
+      if ~isfield(cfg,'cmap')
+        cfg.cmap = sunlab.utils.fake_cmap_gamma(@jet,256,0.55);
+      end
+      cfg.toffset__s = me.toffset;      
+      
+      is_multispectro = ~cfg.merged && me.is_multichan && ...
+                        (numel(cfg.chan) > 1 || cfg.chan == 0);
+      if ~is_multispectro && ~cfg.merged
+        % single channel mode
+        cfg.chan = max(cfg.chan,1);
+      end
+                      
+      baseSpectro   = me.getBaseSpectro(cfg.chan, cfg);
+%       rmstimSpectro = me.getRmStimSpectro(cfg.chan, cfg);      
+      
+      % Plot on multiple ax: save time and memory regenerating data
+      H = cell(size(ax));
+      for aa = 1:numel(ax)
+        ax_ = ax(aa);
+        % Plotting commands can mess with our axis appearance
+        axcfg = me.saveAxAppearance(ax_);
+                
+        if is_multispectro
+          H{aa} = me.plotMultiSpectro(ax_, baseSpectro, cfg);      
+        else
+          H{aa} = me.plotSingleSpectro(ax_, baseSpectro, cfg);
+        end
+        
+        me.restoreAxAppearance(ax_, axcfg);
+        me.setSpectroContextMenu(ax_, cfg.hotkeys);
+        me.scaleSpectro(ax_, cfg.qlim, cfg.cmap);
+        me.showSpectro(ax_, 'base', true, cfg.wfilt2);
+      end
+
+      % singleton return
+      if numel(ax) == 1
+        H = H{1};
+      end      
+    end
+
+    function H = plotPulso(me, ax, cfg)   
+      if isempty(me.data), H = []; return; end
+      if ~exist('cfg','var')
+        cfg = struct();
+      end      
+      if ~isfield(cfg,'chan')
+        cfg.chan = ~me.is_multichan;
+      end
+      if ~isfield(cfg,'hotkeys')
+        cfg.hotkeys = '';
+      end      
+      
+      is_multi = numel(cfg.chan) > 1 || ...
+                       (me.is_multichan && cfg.chan == 0);
+      if ~is_multi
+        % single channel mode
+        cfg.chan = max(cfg.chan,1);
+      end
+      pulsogram = me.getPulso(cfg.chan, cfg);
+      
+      % Plotting commands can mess with our axis appearance
+      axcfg = me.saveAxAppearance(ax);
+
+      if is_multi
+        H = me.plotMultiPulso(ax, pulsogram, cfg);      
+      else
+        H = me.plotSinglePulso(ax, pulsogram, cfg);
+      end
+
+      me.restoreAxAppearance(ax, axcfg);
+      me.setPulsoContextMenu(ax, cfg.hotkeys);
+    end
+    
+    function H = plotPowerLines(me, ax, cfg) 
+      if isempty(me.data), H = []; return; end
+      if ~exist('cfg','var')
+        cfg = struct();
+      end      
+      if ~isfield(cfg,'chan')
+        cfg.chan = ~me.is_multichan;
+      end
+      if ~isfield(cfg,'hotkeys')
+        cfg.hotkeys = '';
+      end      
+      cfg.toffset__s = me.toffset;
+      
+      % Plotting commands can mess with our axis appearance
+      axcfg = me.saveAxAppearance(ax);
+      
+      if cfg.chan == 0
+        H = me.plotMultiPowerLines(ax, me.getBaseSpectro(cfg.chan, cfg));      
+      else
+        H = me.plotSinglePowerLines(ax, me.getBaseSpectro(cfg.chan, cfg));    
+      end
+      
+      me.restoreAxAppearance(ax, axcfg);
+      me.setPowerLinesContextMenu(ax, cfg.hotkeys);
+    end
+
+    function H = plotHFOHist(me, ax, hcfg, chan)   
+      if isempty(me.data), H = []; return; end      
+      if ~exist('chan','var')
+        chan = ~me.is_multichan;
+      end
+      chan = 1;
+      
+      % Plotting commands can mess with our axis appearance
+      axcfg = me.saveAxAppearance(ax);
+            
+      H = me.plotSingleHFOHist(ax, me.getBaseHFOHist(chan, hcfg));
+      
+      me.restoreAxAppearance(ax, axcfg);
+    end
+    
+    function showEEG(me, ax, eegid, hp, lp)
+      
+      if ~exist('hp','var'), hp = []; end
+      if ~exist('lp','var'), lp = []; end
+      
+      if startsWith(eegid,'Ch')
+        if isfield(ax.UserData,'filteeg')
+          ch = str2double(eegid(3:end));
+          if ~isnan(ch) && ch <= numel(ax.UserData.filteeg.h_and_l.h_line{1})
+            ax.UserData.filteeg.h_and_l.h_line{1}(ch).Visible = 'on';
+          end
+        end
+        ax.UserData.filteeg.force_rerender = true;
+        ax.UserData.filteeg.renderData();          
+      else          
+        if isfield(ax.UserData,'dat') && isfield(ax.UserData.dat,eegid) && ~isempty(ax.UserData.dat.(eegid)) && (~isempty(hp) || ~isempty(lp))
+          ax.UserData.(eegid).data.y{1} = me.filterEEG(ax.UserData.dat.(eegid), ax.UserData.([eegid,'_offset']), ...
+            hp, lp, me.data.EEGfs__hz);
+        end
+        ax.UserData.(eegid).force_rerender = true;
+        ax.UserData.(eegid).renderData();          
+        [ax.UserData.(eegid).h_and_l.h_line{1}.Visible] = deal('on');
+      end
+      
+    end
+    
+    function hideEEG(me, ax, eegid)
+      
+      if startsWith(eegid,'Ch')
+        if isfield(ax.UserData,'filteeg')
+          ch = str2double(eegid(3:end));
+          if ~isnan(ch) && ch <= numel(ax.UserData.filteeg.h_and_l.h_line{1})
+            ax.UserData.filteeg.h_and_l.h_line{1}(ch).Visible = 'off';
+          end
+        end
+      else      
+        if ~isfield(ax.UserData,eegid) || isempty(ax.UserData.(eegid)), return; end
+        [ax.UserData.(eegid).h_and_l.h_line{1}.Visible] = deal('off');
+      end
+      
+    end
+
+    function showPhotometry(me, ax, id)
+      if ~isfield(ax.UserData,'photom') || ~isfield(ax.UserData,'dat'), return; end
+      idx = find(strcmp(id,ax.UserData.dat.label));
+      if ~isempty(idx)
+%         ax.UserData.photom.h_and_l.h_line{1}(idx).Visible = 'on';   
+        ax.UserData.photom(idx).Visible = 'on';
+      end
+    end
+    
+    function hidePhotometry(me, ax, id)
+      if ~isfield(ax.UserData,'photom') || ~isfield(ax.UserData,'dat'), return; end
+      idx = find(strcmp(id,ax.UserData.dat.label));
+      if ~isempty(idx)
+%         ax.UserData.photom.h_and_l.h_line{1}(idx).Visible = 'off';      
+        ax.UserData.photom(idx).Visible = 'off';
+      end
+    end
+        
+    function showSpectro(me, ax, spectid, normspec, wfilt2)
+      if ~isfield(ax.UserData,spectid) || isempty(ax.UserData.(spectid)), return; end
+      cdata = ax.UserData.(spectid).spectroP;
+      if normspec
+        cdata = cdata - mean(cdata,2);
+      end
+      if exist('wfilt2','var') && ~isempty(wfilt2) && any(wfilt2>1)
+        cdata = wiener2(cdata,wfilt2);
+      end
+      ax.UserData.spectroplot.CData = cdata;
+      me.scaleSpectro(ax, 1);
+%       ax.CLim = quantile(cdata(:),[0.001 0.999]);      
+    end
+    
+    function showPowerLines(me, ax, grpid)
+      if ~isfield(ax.UserData,grpid), return; end
+      for ii = 1:numel(ax.UserData.(grpid))
+        [ax.UserData.(grpid)(ii).h_and_l.h_line{1}.Visible] = deal('on');
+      end
+    end
+    
+    function hidePowerLines(me, ax, grpid)
+      if ~isfield(ax.UserData,grpid), return; end
+      for ii = 1:numel(ax.UserData.(grpid))
+        [ax.UserData.(grpid)(ii).h_and_l.h_line{1}.Visible] = deal('off');
+      end
+    end    
+    
+    function showHFOHist(me, ax, grpid)
+      if ~isfield(ax.UserData,grpid) || isempty(ax.UserData.(grpid)), return; end
+      [ax.UserData.(grpid).Visible] = deal('on');
+    end
+
+    function hideHFOHist(me, ax, grpid)
+      if ~isfield(ax.UserData,grpid) || isempty(ax.UserData.(grpid)), return; end
+      [ax.UserData.(grpid).Visible] = deal('off');
+    end
+    
+    function scaleEEG(me, ax, scaler)   
+      if scaler == 0
+        ax.YLimMode = 'auto';
+      elseif numel(ax.UserData.filteeg_offset) == 1
+        me.scaleSingleAx(ax, scaler);        
+      else
+        eegid = {'raweeg','filteeg','rmstimeeg'};
+        me.scaleMultiChAx(ax, scaler, eegid);
+      end      
+    end
+    
+    function scaleSingleEEG(me, ax, scaler, id)   
+      H = ax.UserData;
+      if startsWith(id,'Ch')
+        ch = str2double(id(3:end));
+        if ~isfield(H,'filteeg'), return; end
+        if isnan(ch) || ch > numel(H.filteeg.h_and_l.h_line{1}), return; end
+        if scaler == 0
+          scaler = 1 / H.filteeg_scale(ch);
+        end
+        dat = H.filteeg.data.y{1}(:,ch);
+        dat = (dat + H.filteeg_offset(ch)) * scaler;
+        ax.UserData.filteeg_scale(ch) = ax.UserData.filteeg_scale(ch) * scaler;
+
+        % Update plot
+        H.filteeg.data.y{1}(:,ch) = dat - H.filteeg_offset(ch);
+        H.filteeg.force_rerender = true;
+        H.filteeg.renderData();    
+      else
+        if ~isfield(H,id), return; end
+        if scaler == 0
+          scaler = 1 / H.([id,'_scale']);
+        end
+        dat = H.(id).data.y{1};
+        dat = (dat + H.([id,'_offset'])) * scaler;
+        ax.UserData.([id,'_scale']) = ax.UserData.([id,'_scale']) * scaler;
+
+        % Update plot
+        H.(id).data.y{1} = dat - H.([id,'_offset']);
+        H.(id).force_rerender = true;
+        H.(id).renderData();    
+      end                        
+    end
+
+    function scalePhotom(me, ax, scaler)
+      if scaler == 0
+        ax.YLimMode = 'auto';
+      else
+        me.updateMarkerYLim(ax, [0 0]);
+        me.scaleSingleAx(ax, scaler);        
+        me.updateMarkerYLim(ax);
+      end      
+    end
+
+    function scaleSinglePhotom(me, ax, scaler, id)
+      H = ax.UserData;
+      idx = find(strcmp(id,H.dat.label));
+      if isempty(idx), return; end
+
+      % Update data values
+      if scaler == 0    % reset
+        scaler = 1 / H.dat.scale(idx);
+      end
+%       dat = H.photom.data.y{1}(:,idx);
+      dat = H.photom(idx).YData;
+      dat = (dat + H.dat.offset(idx)) * scaler;
+      ax.UserData.dat.scale(idx) = ax.UserData.dat.scale(idx) * scaler;
+      
+      % Update plot
+      H.photom(idx).YData = dat;
+%       H.photom.data.y{1}(:,idx) = dat - H.dat.offset(idx);
+%       H.photom.force_rerender = true;
+%       H.photom.renderData();                    
+    end
+    
+    
+    function scaleSpectro(me, ax, scaler, cmap)
+      if isempty(scaler) ||  numel(scaler) > 2 || all(scaler == 0), return; end
+      
+      % Change scaler
+%         clim   = ax.CLim;
+%         if clim(1) < 0 && clim(2) > 0
+%           clim2  = clim / scaler;
+%         else
+%           cmean  = mean(clim);
+%           clim2  = (clim - cmean) / scaler + cmean;
+%         end
+      if numel(scaler) == 2
+        qlim = scaler;
+      elseif scaler <= 0      % scale only the lower end
+        qlim = ax.UserData.qlim;
+        qlim(1) = qlim(1) * abs(scaler);
+     else
+        qlim = ax.UserData.qlim;
+        qlim(1) = qlim(1) * scaler;
+        qlim(2) = 1 - ((1-qlim(2)) * scaler);
+      end
+      qlim = sort(qlim);
+      qlim = max(min(qlim,1),0);
+      cdata = ax.UserData.spectroplot.CData;      
+      clim2 = quantile(cdata(:), qlim);    
+      clim2(1) = min(clim2(1),clim2(2)-100*eps('single'));
+      ax.UserData.qlim = qlim;
+      ax.CLim = clim2;
+      
+      % Change colormap
+      if exist('cmap','var') && ~isempty(cmap)
+        colormap(ax,cmap);
+      end
+    end
+    
+    function scalePulso(me, ax, scaler)
+      if scaler == 0, return; end
+      clim   = ax.CLim;
+      if clim(1) < 0 && clim(2) > 0
+        clim2  = clim / scaler;
+      else
+        cmean  = mean(clim);
+        clim2  = (clim - cmean) / scaler + cmean;
+      end
+      ax.CLim = clim2;
+    end
+
+    function scalePowerLines(me, ax, scaler)      
+      if scaler == 0
+        ax.YLimMode = 'auto';      
+      elseif numel(ax.UserData.base_offset) == 1
+        me.updateMarkerYLim(ax, [0 0]);
+        me.scaleSingleAx(ax, scaler);        
+        me.updateMarkerYLim(ax);
+      else
+        grpid = {'base','rmstim'};
+        me.scaleMultiChAx(ax, scaler, grpid);
+      end      
+    end
+    
+    function anchorPowerLines(me, ax, starttime)   
+      if ~isfield(ax.UserData,'base'), return; end
+      me.updateMarkerYLim(ax, [0 0]);
+      me.anchorPowerLines_(ax.UserData.base,   starttime, ax.UserData.base_offset);
+%       me.anchorPowerLines_(ax.UserData.rmstim, starttime, ax.UserData.base_offset);
+      me.updateMarkerYLim(ax);
+    end
+    
+    function setPowerLineWidth(me, ax, linewidth, id, highlight)
+      if ~isfield(ax.UserData,'base'), return; end
+      LINEID = {'theta','beta','ripple','fast_ripple'};
+      idx = find(strcmp(id,LINEID));
+      me.setLineWidth(ax.UserData.base(idx).h_and_l.h_line{1}, linewidth, highlight)
+      
+      if ~isfield(ax.UserData,'rmstim') || isempty(ax.UserData.rmstim), return; end
+      me.setLineWidth(ax.UserData.rmstim(idx).h_and_l.h_line{1}, linewidth, highlight)
+    end
+    
+    function setPhotometryWidth(me, ax, linewidth, id, highlight)
+      if ~isfield(ax.UserData,'photom') || ~isfield(ax.UserData,'dat'), return; end
+      idx = find(strcmp(id,ax.UserData.dat.label));
+      if ~isempty(idx)
+%         me.setLineWidth(ax.UserData.photom.h_and_l.h_line{1}(idx), linewidth, highlight)      
+        me.setLineWidth(ax.UserData.photom(idx), linewidth, highlight)      
+      end
+    end
+    
+    function setPhotometryColor(me, ax, color, id)
+      if ~isfield(ax.UserData,'photom') || ~isfield(ax.UserData,'dat'), return; end
+      idx = find(strcmp(id,ax.UserData.dat.label));
+      if ~isempty(idx)
+        ax.UserData.photom(idx).EdgeColor = color;
+      end        
+    end
+    
+    function setEEGColor(me, ax, color, id, highlight)
+      if startsWith(id,'Ch')
+        if isfield(ax.UserData,'filteeg')
+          ch = str2double(id(3:end));
+          if ~isnan(ch) && ch <= numel(ax.UserData.filteeg.h_and_l.h_line{1})
+            me.setLineColor(ax.UserData.filteeg.h_and_l.h_line{1}(ch), color, highlight)
+          end
+        end
+      else
+        if isfield(ax.UserData,id)
+          me.setLineColor(ax.UserData.(id).h_and_l.h_line{1}, color, highlight);
+        end
+      end        
+    end
+    
+%     function updateMarker(me, markerid, value)
+%       switch markerid
+%         case 'paroxysmal'
+%           me.updateMarker_('paroxmark', value);
+%           me.updateMarker_('paroxline', [1 1]*value);
+%         case 'behavior'
+%           me.updateMarker_('behavmark', value);
+%           me.updateMarker_('behavline', [1 1]*value);
+%         case 'starttime'
+%           me.updateMarker_('startline', [1 1]*value);
+%           me.updateDurationLine(value,[]);
+%         case 'endtime'
+%           me.updateMarker_('endline',   [1 1]*value);
+%           me.updateDurationLine([],value);
+%       end
+%     end
+%     
+%     function updateMarkerYLim(me, ax, yl)
+%     end    
+
+    function cm = setEEGContextMenu(me, ax, mode)
+      MENU       = 'hgvcfd.';
+      MENU_ITEMS = {
+        {'Text', '(h) H expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'h')};
+        {'Text', '(g) H shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'g')};
+        {'Text', '(v) V expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'v')};
+        {'Text', '(c) V shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'c')};
+        {'Text', '(f) V expand Photometry', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'f')};
+        {'Text', '(d) V shrink Photometry', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'d')};
+        {'Separator', 'on'};
+      };
+      me.setEEGHotKeys(ax, mode);
+      cm = me.setContextMenu(ax, MENU, MENU_ITEMS, mode);
+    end
+
+    function cm = setPhotomContextMenu(me, ax, mode)
+      MENU       = 'hgvc.';
+      MENU_ITEMS = {
+        {'Text', '(h) H expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'h')};
+        {'Text', '(g) H shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'g')};
+        {'Text', '(v) V expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'v')};
+        {'Text', '(c) V shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'c')};
+        {'Separator', 'on'};
+      };
+      me.setPhotomHotKeys(ax, mode);
+      cm = me.setContextMenu(ax, MENU, MENU_ITEMS, mode);   
+    end
+
+    function cm = setPulsoContextMenu(me, ax, mode)
+      MENU       = 'hgvc.';
+      MENU_ITEMS = {
+        {'Text', '(h) H expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'h')};
+        {'Text', '(g) H shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'g')};
+        {'Text', '(v) V expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'v')};
+        {'Text', '(c) V shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'c')};
+        {'Separator', 'on'};
+      };
+      me.setPulsoHotKeys(ax, mode);
+      cm = me.setContextMenu(ax, MENU, MENU_ITEMS, mode);
+      if ~isempty(ax.UserData) && isfield(ax.UserData,'pulsoplot')
+        ax.UserData.pulsoplot.ContextMenu = ax.ContextMenu;
+      end
+    end
+    
+    function cm = setSpectroContextMenu(me, ax, mode)
+      MENU       = 'hgvc.';
+      MENU_ITEMS = {
+        {'Text', '(h) H expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'h')};
+        {'Text', '(g) H shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'g')};
+        {'Text', '(v) V expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'v')};
+        {'Text', '(c) V shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'c')};
+        {'Separator', 'on'};
+      };
+      me.setSpectroHotKeys(ax, mode);
+      cm = me.setContextMenu(ax, MENU, MENU_ITEMS, mode);
+      if ~isempty(ax.UserData) && isfield(ax.UserData,'spectroplot')
+        ax.UserData.spectroplot.ContextMenu = ax.ContextMenu;
+      end
+    end
+    
+    function cm = setPowerLinesContextMenu(me, ax, mode)
+      MENU       = 'hgvc.';
+      MENU_ITEMS = {
+        {'Text', '(h) H expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'h')};
+        {'Text', '(g) H shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'g')};
+        {'Text', '(v) V expand', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'v')};
+        {'Text', '(c) V shrink', 'MenuSelectedFcn', @(~,~) me.processHotKey(ax,'c')};
+        {'Separator', 'on'};
+      };      
+      me.setPowerLinesHotKeys(ax, mode);
+      cm = me.setContextMenu(ax, MENU, MENU_ITEMS, mode);
+    end
+    
+    function haskey = processHotKey(me, ax, event)
+      haskey = false;
+      if isempty(ax.UserData) || ~isfield(ax.UserData,'hotkey')
+        return;
+      end      
+      
+      if ischar(event)
+        key = event;
+      else        
+        key = event.Key;
+        if ~isempty(event.Modifier)
+          key = [event.Modifier{1},'-',key];
+        end
+      end
+      haskey = ax.UserData.hotkey.isKey(key);
+      if haskey
+        action = ax.UserData.hotkey(key);
+        action();
+      else
+        key
+      end
+    end
+    
+    function keymap = setEEGHotKeys(me, ax, keys)
+      HOTKEYS = 'hgvcfd[]';
+      ACTIONS = {
+        {'h', @() me.hexpandAx(ax,2)};
+        {'g', @() me.hexpandAx(ax,0.5)};
+        {'v', @() me.scaleEEG(ax,2)};
+        {'c', @() me.scaleEEG(ax,0.5)};
+        {'f', @() me.scalePhotom(ax,2)};
+        {'d', @() me.scalePhotom(ax,0.5)};
+        {{'leftbracket',        @() me.hshiftAx(ax,-0.1)};
+         {'leftarrow',          @() me.hshiftAx(ax,-0.1)};
+         {'shift-leftbracket',  @() me.hshiftAx(ax,-1/3)};
+         {'shift-leftarrow',    @() me.hshiftAx(ax,-1/3)}};
+        {{'rightbracket',       @() me.hshiftAx(ax,0.1)};
+         {'rightarrow',         @() me.hshiftAx(ax,0.1)};
+         {'shift-rightbracket', @() me.hshiftAx(ax,1/3)};
+         {'shift-rightarrow',   @() me.hshiftAx(ax,1/3)}};
+%         {{'1', @() me.hshiftAx(ax,0.1)};
+%          {'2', @() me.hshiftAx(ax,0.1)};
+%          {'3', @() me.hshiftAx(ax,1/3)};
+%          {'4', @() me.hshiftAx(ax,0.1)};
+%          {'5', @() me.hshiftAx(ax,1/3)};
+%          {'6', @() me.hshiftAx(ax,0.1)};
+%          {'7', @() me.hshiftAx(ax,1/3)};
+%          {'8', @() me.hshiftAx(ax,0.1)};
+%          {'9', @() me.hshiftAx(ax,1/3)};
+%          {'0', @() me.hshiftAx(ax,1/3)}};
+      };
+      keymap = me.setHotKeys(ax, HOTKEYS, ACTIONS, keys);
+    end
+
+    function keymap = setPhotomHotKeys(me, ax, keys)
+      HOTKEYS = 'hgvc[]';
+      ACTIONS = {
+        {'h', @() me.hexpandAx(ax,2)};
+        {'g', @() me.hexpandAx(ax,0.5)};
+        {'v', @() me.scalePhotom(ax,sqrt(2))};
+        {'c', @() me.scalePhotom(ax,sqrt(0.5))};
+        {{'leftbracket',        @() me.hshiftAx(ax,-0.1)};
+         {'leftarrow',          @() me.hshiftAx(ax,-0.1)};
+         {'shift-leftbracket',  @() me.hshiftAx(ax,-1/3)};
+         {'shift-leftarrow',    @() me.hshiftAx(ax,-1/3)}};
+        {{'rightbracket',       @() me.hshiftAx(ax,0.1)};
+         {'rightarrow',         @() me.hshiftAx(ax,0.1)};
+         {'shift-rightbracket', @() me.hshiftAx(ax,1/3)};
+         {'shift-rightarrow',   @() me.hshiftAx(ax,1/3)}};
+      };
+      keymap = me.setHotKeys(ax, HOTKEYS, ACTIONS, keys);
+    end
+
+    function keymap = setPulsoHotKeys(me, ax, keys)
+      HOTKEYS = 'hgvc[]';
+      ACTIONS = {
+        {'h', @() me.hexpandAx(ax,2)};
+        {'g', @() me.hexpandAx(ax,0.5)};
+        {'v', @() me.scalePulso(ax,sqrt(2))};
+        {'c', @() me.scalePulso(ax,sqrt(0.5))};
+        {{'leftbracket',        @() me.hshiftAx(ax,-0.1)};
+         {'leftarrow',          @() me.hshiftAx(ax,-0.1)};
+         {'shift-leftbracket',  @() me.hshiftAx(ax,-1/3)};
+         {'shift-leftarrow',    @() me.hshiftAx(ax,-1/3)}};
+        {{'rightbracket',       @() me.hshiftAx(ax,0.1)};
+         {'rightarrow',         @() me.hshiftAx(ax,0.1)};
+         {'shift-rightbracket', @() me.hshiftAx(ax,1/3)};
+         {'shift-rightarrow',   @() me.hshiftAx(ax,1/3)}};
+      };
+      keymap = me.setHotKeys(ax, HOTKEYS, ACTIONS, keys);
+    end
+
+    function keymap = setSpectroHotKeys(me, ax, keys)
+      HOTKEYS = 'hgvc[]';
+      ACTIONS = {
+        {'h', @() me.hexpandAx(ax,2)};
+        {'g', @() me.hexpandAx(ax,0.5)};
+        {'v', @() me.scaleSpectro(ax,4)};
+        {'c', @() me.scaleSpectro(ax,1/4)};
+        {'shift-v', @() me.scaleSpectro(ax,-4)};
+        {'shift-c', @() me.scaleSpectro(ax,-1/4)};
+        {{'leftbracket',        @() me.hshiftAx(ax,-0.1)};
+         {'leftarrow',          @() me.hshiftAx(ax,-0.1)};
+         {'shift-leftbracket',  @() me.hshiftAx(ax,-1/3)};
+         {'shift-leftarrow',    @() me.hshiftAx(ax,-1/3)}};
+        {{'rightbracket',       @() me.hshiftAx(ax,0.1)};
+         {'rightarrow',         @() me.hshiftAx(ax,0.1)};
+         {'shift-rightbracket', @() me.hshiftAx(ax,1/3)};
+         {'shift-rightarrow',   @() me.hshiftAx(ax,1/3)}};
+      };
+      keymap = me.setHotKeys(ax, HOTKEYS, ACTIONS, keys);
+    end
+
+    function keymap = setPowerLinesHotKeys(me, ax, keys)
+      HOTKEYS = 'hgvc';
+      ACTIONS = {
+        {'h', @() me.hexpandAx(ax,2)};
+        {'g', @() me.hexpandAx(ax,0.5)};
+        {'v', @() me.scalePowerLines(ax,2)};
+        {'c', @() me.scalePowerLines(ax,0.5)};
+        {{'leftbracket', @() me.hshiftAx(ax,-0.1)};
+         {'leftarrow',   @() me.hshiftAx(ax,-0.1)};
+         {'shift-leftbracket', @() me.hshiftAx(ax,-1/3)};
+         {'shift-leftarrow',   @() me.hshiftAx(ax,-1/3)}};
+        {{'rightbracket', @() me.hshiftAx(ax,0.1)};
+         {'rightarrow',   @() me.hshiftAx(ax,0.1)};
+         {'shift-rightbracket', @() me.hshiftAx(ax,1/3)};
+         {'shift-rightarrow',   @() me.hshiftAx(ax,1/3)}};
+      };
+      keymap = me.setHotKeys(ax, HOTKEYS, ACTIONS, keys);
+    end
+    
+  end
+  
+  methods (Static)
+
+    function sax = saveAxAppearance(ax)
+      warning off
+      sax = struct(ax);
+      warning on
+    end
+    
+    function restoreAxAppearance(ax, sax)
+      FF = sunlab.seizurego.TDTPlotter.AX_APPEARANCE_FIELDS;
+      for ff = 1:numel(FF)
+        ax.(FF{ff}) = sax.(FF{ff});
+      end
+      
+      % XTick appearance
+      if strcmp(sax.XTickLabelMode,'manual') && isempty(sax.XTickLabel)
+        ax.XTickLabel = {};
+      elseif isa(ax,'NumericRuler')
+        ax.XAxis.Exponent = 0;
+        xtickformat(ax,'%g');
+      end      
+    end
+    
+    function cm = setContextMenu(ax, menu, menucfg, choice)
+      [~,sel] = ismember(choice, menu);
+      valid   = sel > 0;
+      choice  = choice(valid);
+      sel     = menucfg(sel(valid));
+      cm.mnu  = uicontextmenu(ancestor(ax,'figure'));
+      extras  = {};
+      for ii = 1:numel(sel)
+        if strcmp(sel{ii}{1},'Text')
+          cm.mui(ii) = uimenu(cm.mnu, sel{ii}{:}, extras{:});
+          extras = {};
+        else
+          extras = sel{ii};
+        end
+      end
+      ax.ContextMenu = cm.mnu;      
+    end
+    
+    function keymap = setHotKeys(ax, menu, actions, keys)
+      [~,sel] = ismember(keys, menu);
+      valid   = sel > 0;
+      keys    = keys(valid);
+      sel     = actions(sel(valid));
+      
+      if ~isempty(ax.UserData) || ~isfield(ax.UserData,'hotkey')
+        keymap = containers.Map();
+      else
+        keymap = ax.UserData.hotkey;
+      end
+      for ii = 1:numel(sel)
+        if iscell(sel{ii}{1})
+          for kk = 1:numel(sel{ii})
+            keymap(sel{ii}{kk}{1}) = sel{ii}{kk}{2};
+          end
+        else
+          keymap(sel{ii}{1}) = sel{ii}{2};
+        end
+      end
+      ax.UserData.hotkey = keymap;
+    end
+    
+    function hexpandAx(ax, scale)
+      if exist('event','var')
+        curpt = get(ax,'CurrentPoint');
+      else
+        curpt = mean(ax.XLim);        
+      end
+      xlim  = ax.XLim - curpt(1);
+      xlim  = xlim / scale;
+      ax.XLim = xlim + curpt(1);      
+    end
+    
+    function hshiftAx(ax, shift)
+      xl = xlim(ax);
+      dx = diff(xl) * shift;
+      xlim(ax, xl + dx);
+    end
+        
+  end
+  
+  
+  methods (Access = protected)
+    
+    function [spectro,scfg] = getSpectro(me, eeg, fs, scfg)
+      spectro = sunlab.eeg.getEEGSpectro(eeg, fs, scfg);
+    end
+    
+    function [hfohist,hcfg] = getHFOHist(me, hfolist, hcfg)
+      binsz = hcfg.binsz__s;
+      hfohist.histT = fliplr(0:-binsz:hcfg.seizurerange__s(1));
+      hfohist.histT = [hfohist.histT, binsz:binsz:hcfg.seizurerange__s(2)];
+      hfohist.ripp  = histcounts(hfolist.ripple{1}.start__sec, hfohist.histT);
+      hfohist.frip  = histcounts(hfolist.frip{1}.start__sec,   hfohist.histT);
+
+      % express in Hz
+      hfohist.ripp  = hfohist.ripp / binsz;
+      hfohist.frip  = hfohist.frip / binsz;
+      
+      % adjustment for plotting
+      hfohist.histT = hfohist.histT(1:end-1) + binsz/2 + me.data.DivergentPoint__sec;      
+    end
+    
+    function eegdat = filterEEG(me, eegdat, offset, hp, lp, fs)
+      eegdat = eegdat + offset(:);
+      eegdat = eegdat';
+      if hp
+        eegdat = highpass(eegdat, hp, fs, 'ImpulseResponse', 'iir');
+      end
+      if lp
+        eegdat = lowpass(eegdat, lp, fs, 'ImpulseResponse', 'iir');
+      end
+      eegdat = eegdat - offset';
+    end
+    
+    function anchorPowerLines_(me, plines, starttime, offset)
+      for ii = 1:numel(plines)
+        tpre0 = plines(ii).data.x{1}.getTimeArray() - starttime;
+        tpre0 = tpre0 < 1 & tpre0 >= -21;
+        mpre0 = mean(plines(ii).data.y{1}(tpre0,:));
+        plines(ii).data.y{1} = plines(ii).data.y{1} - mpre0 - offset(:)';
+        plines(ii).force_rerender = true;
+        plines(ii).renderData();
+      end
+    end
+    
+    function setLineWidth(me, lhandles, linewidth, highlight)
+      ax = lhandles(1).Parent;
+      [lhandles.LineWidth] = deal(linewidth);      
+      if highlight
+        lmask = ismember(ax.Children, lhandles);
+        uistack(ax.Children(lmask),'top');
+      end
+    end
+
+    function setLineColor(me, lhandles, linecolor, highlight)
+      ax = lhandles(1).Parent;
+      [lhandles.Color] = deal(linecolor);      
+      if highlight == 1
+        lmask = ismember(ax.Children, lhandles);
+        uistack(ax.Children(lmask),'top');
+      elseif highlight == -1
+        lmask = ismember(ax.Children, lhandles);
+        uistack(ax.Children(lmask),'bottom');
+      end
+    end
+    
+    function scaleSingleAx(me, ax, scaler)
+      if scaler == 0, ax.YLimMode = 'auto'; return; end
+      ylim = ax.YLim;
+      midy = mean(ylim);
+      ylim = (ylim - midy) / scaler;
+      ax.YLim = ylim + midy;      
+    end
+    
+    function scaleMultiChAx(me, ax, scaler, lineID)
+      
+      for ii = 1:numel(lineID)
+        if ~isfield(ax.UserData, lineID{ii}) || isempty(ax.UserData.(lineID{ii}))
+          continue;
+        end        
+        
+        offset = ax.UserData.([lineID{ii},'_offset'])(:);
+        ax.UserData.([lineID{ii},'_scale']) = ax.UserData.([lineID{ii},'_scale']) * scaler;
+        for jj = 1:numel(ax.UserData.(lineID{ii}))
+          dat = ax.UserData.(lineID{ii})(jj).data.y{1};
+          dat = (dat + offset(:)') * scaler;
+          ax.UserData.(lineID{ii})(jj).data.y{1} = dat - offset(:)';
+          ax.UserData.(lineID{ii})(jj).force_rerender = true;
+          ax.UserData.(lineID{ii})(jj).renderData();          
+
+          % update raw data
+          if isfield(ax.UserData,'dat')
+            dat = ax.UserData.dat.(lineID{ii});
+            dat = (dat + offset) * scaler;
+            ax.UserData.dat.(lineID{ii}) = dat - offset;        
+          end
+        end
+      end
+    end
+    
+    function updateMarker_(me, markerid, value)
+      valid = ishandle(me.markers.(markerid));
+      me.markers.(markerid) = me.markers.(markerid)(valid);
+      if ~isempty(me.markers.(markerid))
+        [me.markers.(markerid).XData] = deal(value);
+      end
+    end
+
+    function updateXLine_(me, lineid, value)
+      valid = ishandle(me.markers.(lineid));
+      me.markers.(lineid) = me.markers.(lineid)(valid);
+      if ~isempty(me.markers.(lineid))
+        [me.markers.(lineid).Value] = deal(value);
+      end
+    end
+    
+    function updateDurationLine(me, startT, endT)
+      valid = ishandle(me.markers.szdur);
+      me.markers.szdur = me.markers.szdur(valid);
+      if ~isempty(me.markers.szdur)
+        oldx = me.markers.szdur(1).XData;
+        if isempty(startT), startT = oldx(1); end
+        if isempty(endT),   endT   = oldx(2); end
+        [me.markers.szdur.XData] = deal([startT endT]);
+      end
+    end
+    
+    function setDefaultCMAP(me)
+      clines  = lines(7);
+      cppoly  = panpolybi(7);
+      me.cmap.raw     = [0.9 0.9 0.9];
+      me.cmap.eeg     = [clines; clines .^ 1/2; clines .^ 2];
+      me.cmap.rmstim  = clines .^ 1/2;
+      me.cmap.burst   = [1 0.5 0];
+      me.cmap.pulse   = [1 0.5 0.5];
+      me.cmap.beta    = clines(2,:);
+      me.cmap.theta   = clines(4,:);
+      me.cmap.ripp    = clines(3,:);
+      me.cmap.frip    = clines(6,:);
+      me.cmap.szmark  = [0 1 0];
+      me.cmap.szstart = [0 0 0];
+      me.cmap.szend   = [0.7 0.7 0.7];
+      me.cmap.parox   = [0 0.7 0];
+      me.cmap.behav   = [0.7 0 0.7];
+      me.cmap.custommarker = [0.2 0.2 0.2];
+      me.cmap.gcamp   = cppoly(3,:);
+      me.cmap.gcamp2  = cppoly(4,:);
+      me.cmap.rcamp   = clines(2,:) .^ 0.5;
+      me.cmap.rcamp2  = cppoly(2,:);
+      me.cmap.isb     = cppoly(6,:);
+    end
+    
+    
+  end
+  
+end

@@ -12,6 +12,7 @@
 *.m~
 slprj/
 codegen/
+.matlab/
 
 # MATLAB crash / logs
 crash_dump.*
@@ -50,9 +51,12 @@ ExperimentDB/* copy.xlsx
 *.jpeg
 *.png
 
-# Nested MATLAB repo should not be added accidentally until we choose
-# whether to absorb it, keep it separate, or preserve its history.
-Matlab/GitHub/sunlab_matlab/
+# Track the absorbed MATLAB source tree, including source assets such as
+# calibration maps, App Designer files, icons, and example figures.
+!Matlab/
+!Matlab/GitHub/
+!Matlab/GitHub/sunlab_matlab/
+!Matlab/GitHub/sunlab_matlab/**
 
 # Optional: ignore local MATLAB output folders if they appear later
 output/
