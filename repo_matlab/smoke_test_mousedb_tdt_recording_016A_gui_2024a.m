@@ -48,6 +48,13 @@ function smoke_test_mousedb_tdt_recording_016A_gui_2024a()
   recviewer_fig = figs_after(contains(fig_names, target_rec));
   assert(~isempty(recviewer_fig), ...
     'MouseDb loaded %s, but no RecViewer figure appeared.', target_rec);
+  recviewer_axes = findall(recviewer_fig(1), 'Type', 'axes');
+  eeg_axes = recviewer_axes(arrayfun(@(ax) strcmp(get(ax, 'Tag'), 'NavEEG') || strcmp(get(ax, 'Tag'), 'ZoomEEG'), recviewer_axes));
+  assert(~isempty(eeg_axes), ...
+    'MouseDb opened a figure for %s, but the expected RecViewer EEG axes were missing.', target_rec);
+  has_eeg_plot = any(arrayfun(@(ax) numel(ax.Children) >= 12, eeg_axes));
+  assert(has_eeg_plot, ...
+    'MouseDb opened %s, but the RecViewer EEG axes did not render the expected channels.', target_rec);
 
   fprintf('Loaded DB: %s\n', string(dbfile));
   fprintf('Scanned root: %s\n', string(recroot));

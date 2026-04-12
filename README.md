@@ -2,6 +2,8 @@
 
 `sunlab_matlab_ben` is a GitHub-ready wrapper repository for a local research workspace built around EEG / seizure analysis data and a MATLAB toolkit currently stored under `Matlab/GitHub/sunlab_matlab`.
 
+This is a local development workspace, not a pristine upstream snapshot. The MATLAB code began as a local copy of the original GitHub project, only a limited subset of data folders was downloaded for testing, and some Excel/path setup had already been edited locally before the macOS work in this repo.
+
 This root folder is being prepared as a clean GitHub-friendly project wrapper for:
 
 - macOS setup and usability work
@@ -71,6 +73,7 @@ Recommended first pass for GitHub:
 
 - [PROJECT_PLANS.md](./PROJECT_PLANS.md)
 - [GITHUB_UPLOAD_CHECKLIST.md](./GITHUB_UPLOAD_CHECKLIST.md)
+- [WORKSPACE_CONTEXT.md](./WORKSPACE_CONTEXT.md)
 
 ## Recommended Next Steps
 

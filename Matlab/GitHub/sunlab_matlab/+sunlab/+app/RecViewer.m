@@ -619,8 +619,12 @@ classdef RecViewer < handle
         mode = "replot";
       end
 
+      % Background pool callbacks are flaky on macOS during initial GUI
+      % construction; render synchronously there so the full plots appear.
+      use_async_plot = ~ismac && ~isempty(which('backgroundPool'));
+
       % Start working on eeg plot in the background
-      cfg = struct('chan',0,'photom',1,'parfeval',true);
+      cfg = struct('chan',0,'photom',1,'parfeval',use_async_plot);
       cfg.plotcfg = struct('plot_orgdata',{false true}, ...
         'XLim', {app.recplot.data.time_ranges(1) + [0 app.NAVPAGESIZE__SEC], ...
                  app.recplot.data.time_ranges(1) + app.ZOOMPAGESIZE__SEC - app.ZOOMPAGESIZE__SEC(1)});
@@ -628,7 +632,7 @@ classdef RecViewer < handle
       % we'll get back to this future event later in this function
 
       % Start working on spectrogram in the background
-      scfg = struct('parfeval',true,'spwin__s',2/3,'spovl__pc',0,'movwin__s',1,...
+      scfg = struct('parfeval',use_async_plot,'spwin__s',2/3,'spovl__pc',0,'movwin__s',1,...
         'getnew',false,'chan',0,'merged',true,'maxfreq',250,'wfilt2',[3 2]);
       F_cbSpectro = app.recplot.plotSpectro([app.ui.ax.navspc, app.ui.ax.zoomspc], scfg);
 %       afterAll(F_cbSpectro, @(x) app.plotSpectroReady(x), 0);
@@ -637,7 +641,7 @@ classdef RecViewer < handle
       F_cbPulso = {};
       pulsogram = [];
       if isfield(app.recplot.data.epocs,'Pls_')
-        [F_cbPulso, pulsogram] = app.recplot.plotPulso(app.ui.ax.zoompls, struct('chan',0,'hotkeys','hgvc','parfeval',true));
+        [F_cbPulso, pulsogram] = app.recplot.plotPulso(app.ui.ax.zoompls, struct('chan',0,'hotkeys','hgvc','parfeval',use_async_plot));
 %         afterAll(F_cbPulso, @(x,y) app.plotPulsoReady(x,y), 0);
       else
         app.ui.ax.zoompls.UserData = struct();

@@ -202,7 +202,7 @@ if show_everything
     samples_per_chunk = ceil(n_y_samples/axis_width_in_pixels);
     
     t = tic;
-    y_reduced = reduce_to_width_mex(y,samples_per_chunk);
+    y_reduced = h__reduceToWidthCompat(y, samples_per_chunk);
     s.mex_time = toc(t);
     n_y_reduced = size(y_reduced,1);
     if ~isobject(x) && ~isLinearTime(x)
@@ -309,7 +309,7 @@ else
     
     samples_per_chunk = ceil(n_samples/axis_width_in_pixels);
     t = tic;
-    y_reduced   = reduce_to_width_mex(y,samples_per_chunk,I1,I2);
+    y_reduced   = h__reduceToWidthCompat(y, samples_per_chunk, I1, I2);
     s.mex_time = toc(t);
     n_y_reduced = size(y_reduced,1);
     %chunk_time_width = (samples_per_chunk-1)*dt;
@@ -329,6 +329,18 @@ else
     x_reduced(end) = x_end;
     %We fill in the middle based on the start and stop indices selected ...
     x_reduced(3:end-2) = linspace(x_I1,x_I2,n_y_reduced-4);
+end
+
+function y_reduced = h__reduceToWidthCompat(y, samples_per_chunk, varargin)
+try
+    y_reduced = reduce_to_width_mex(y, samples_per_chunk, varargin{:});
+catch ME
+    if ~contains(ME.message, 'reduce_to_width_mex') && ...
+        ~strcmp(ME.identifier, 'MATLAB:UndefinedFunction')
+        rethrow(ME)
+    end
+    y_reduced = big_plot.reduceToWidth_slow(y, samples_per_chunk, varargin{:});
+end
 end
 
 

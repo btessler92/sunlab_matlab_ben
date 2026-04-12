@@ -37,6 +37,7 @@ isequaln(r1,r2)
 
 use_subset = nargin == 4;
 if ~use_subset
+    start_I = 1;
     cur_start_I = 1;
     end_I = size(data,1);
 end
