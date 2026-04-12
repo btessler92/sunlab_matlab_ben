@@ -1,6 +1,6 @@
-# AnimalData
+# sunlab_matlab_ben
 
-AnimalData is a local research workspace built around EEG / seizure analysis data and a MATLAB toolkit currently stored under `Matlab/GitHub/sunlab_matlab`.
+`sunlab_matlab_ben` is a GitHub-ready wrapper repository for a local research workspace built around EEG / seizure analysis data and a MATLAB toolkit currently stored under `Matlab/GitHub/sunlab_matlab`.
 
 This root folder is being prepared as a clean GitHub-friendly project wrapper for:
 
@@ -83,3 +83,9 @@ Recommended first pass for GitHub:
 ## Status
 
 This repo wrapper is in setup mode and is not yet published.
+
+## Intended Remote
+
+The intended GitHub repository path is:
+
+- `github.com/btessler92/sunlab_matlab_ben`
