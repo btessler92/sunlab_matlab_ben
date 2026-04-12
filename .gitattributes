@@ -1,0 +1,25 @@
+* text=auto eol=lf
+
+*.m text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sh text eol=lf
+
+*.mlapp binary
+*.mlx binary
+*.xls binary
+*.xlsx binary
+*.mat binary
+*.sev binary
+*.tev binary
+*.tin binary
+*.tnt binary
+*.Tbk binary
+*.Tdx binary
+*.avi binary
+*.jpg binary
+*.jpeg binary
+*.png binary

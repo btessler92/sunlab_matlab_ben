@@ -1,0 +1,61 @@
+# macOS
+.DS_Store
+
+# Editors / temp files
+*.swp
+*.swo
+*~
+
+# MATLAB autosaves and local state
+*.asv
+*.autosave
+*.m~
+slprj/
+codegen/
+
+# MATLAB crash / logs
+crash_dump.*
+matlab_crash_dump.*
+*.log
+
+# Python caches, if helper scripts are added later
+__pycache__/
+*.pyc
+
+# Local environment files
+.env
+.env.*
+.venv/
+venv/
+
+# Root data policy
+RUData/
+ExperimentDB/
+
+# Working database binaries and copies
+ExperimentDB/* copy.xls
+ExperimentDB/* copy.xlsx
+
+# Common generated data artifacts
+*.mat
+*.sev
+*.tev
+*.tin
+*.tnt
+*.Tbk
+*.Tdx
+*.sub
+*.avi
+*.jpg
+*.jpeg
+*.png
+
+# Nested MATLAB repo should not be added accidentally until we choose
+# whether to absorb it, keep it separate, or preserve its history.
+Matlab/GitHub/sunlab_matlab/
+
+# Optional: ignore local MATLAB output folders if they appear later
+output/
+outputs/
+tmp/
+temp/
