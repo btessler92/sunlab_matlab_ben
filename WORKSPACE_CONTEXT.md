@@ -13,6 +13,7 @@ This repository is not a pristine upstream checkout. It is a local working copy 
 - `RUData/` in this workspace is a local test subset, not assumed to be the full canonical recording archive.
 - `ExperimentDB/` contains local Excel database files used for testing the app flow and record-loading behavior.
 - The current macOS parity work has been validated primarily against the local sample recording `016A-260313-164827`.
+- The current `RecViewer` spectrogram backend experiment is also centered on that same local sample recording so timing and visual comparisons stay consistent.
 
 ## Important Pre-Existing Local Edits
 

@@ -407,20 +407,25 @@ classdef RecPlotter < sunlab.seizurego.TDTPlotter
       if any(isnan(eegdat.data(:)))
         eegdat.data = fillmissing(eegdat.data,"linear",2);
       end
+
+      backend = "spectrogram";
+      if isfield(scfg,'backend')
+        backend = string(scfg.backend);
+      end
+
+      if scfg.merged && ismember(backend, ...
+          ["stft_multichannel_meanpower", "stft_multichannel_meanpower_overview"])
+        spectro = sunlab.eeg.getEEGSpectroMulti(eegdat.data(chan,:), eegdat.fs, scfg);
+        spectro = postprocessSpectro(me, spectro, scfg);
+        return;
+      end
       
       % Recalculate every time
 %       tic
       sbase = cell(1,numel(chan));
       for cc = 1:numel(chan)
         sbase{chan(cc)} = me.getSpectro(eegdat.data(chan(cc),:), eegdat.fs, scfg);
-        if isfield(scfg,'maxfreq')
-          fmask = sbase{chan(cc)}.spectroF <= scfg.maxfreq;
-          sbase{chan(cc)}.spectroF = sbase{chan(cc)}.spectroF(fmask);
-          sbase{chan(cc)}.spectroP = sbase{chan(cc)}.spectroP(fmask,:);
-        end
-        spectroT = sbase{chan(cc)}.spectroT;  % keep as double
-        sbase{chan(cc)} = structfun(@single, sbase{chan(cc)}, 'UniformOutput', false);
-        sbase{chan(cc)}.spectroT = spectroT;
+        sbase{chan(cc)} = postprocessSpectro(me, sbase{chan(cc)}, scfg);
       end
 %       toc
       
@@ -461,6 +466,17 @@ classdef RecPlotter < sunlab.seizurego.TDTPlotter
 %       h = fspecial('disk',1);
 %       spectro.spectroP = imfilter(spectro.spectroP,h,'symmetric','same');
       
+    end
+
+    function spectro = postprocessSpectro(~, spectro, scfg)
+      if isfield(scfg,'maxfreq')
+        fmask = spectro.spectroF <= scfg.maxfreq;
+        spectro.spectroF = spectro.spectroF(fmask);
+        spectro.spectroP = spectro.spectroP(fmask,:);
+      end
+      spectroT = spectro.spectroT;  % keep as double
+      spectro = structfun(@single, spectro, 'UniformOutput', false);
+      spectro.spectroT = spectroT;
     end
     
         

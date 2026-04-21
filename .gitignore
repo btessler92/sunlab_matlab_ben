@@ -49,9 +49,16 @@ ExperimentDB/* copy.xlsx
 *.Tdx
 *.sub
 *.avi
+*.mp4
 *.jpg
 *.jpeg
 *.png
+
+# Local scratch / generated outputs
+.inspect_tin/
+.video-tools/
+QC_Figures/
+ffmpeg_smoketest.mp4
 
 # Track the absorbed MATLAB source tree, including source assets such as
 # calibration maps, App Designer files, icons, and example figures.
@@ -59,6 +66,10 @@ ExperimentDB/* copy.xlsx
 !Matlab/GitHub/
 !Matlab/GitHub/sunlab_matlab/
 !Matlab/GitHub/sunlab_matlab/**
+
+# Keep macOS metadata ignored even under the re-included MATLAB tree.
+Matlab/GitHub/sunlab_matlab/.DS_Store
+Matlab/GitHub/sunlab_matlab/**/.DS_Store
 
 # Optional: ignore local MATLAB output folders if they appear later
 output/

@@ -74,14 +74,18 @@ Recommended first pass for GitHub:
 - [PROJECT_PLANS.md](./PROJECT_PLANS.md)
 - [GITHUB_UPLOAD_CHECKLIST.md](./GITHUB_UPLOAD_CHECKLIST.md)
 - [WORKSPACE_CONTEXT.md](./WORKSPACE_CONTEXT.md)
+- [TDT_RECORDING_NAVIGATION_NOTES.md](./TDT_RECORDING_NAVIGATION_NOTES.md)
+- [RECVIEWER_SPECTROGRAM_SCALING_NOTES.md](./RECVIEWER_SPECTROGRAM_SCALING_NOTES.md)
+- [RECVIEWER_SPECTRO_BACKEND_PLAN.md](./RECVIEWER_SPECTRO_BACKEND_PLAN.md)
 
 ## Recommended Next Steps
 
 1. Decide how to handle the nested `sunlab_matlab` Git history.
 2. Initialize a root Git repo.
 3. Review `.gitignore` and confirm what should stay out of version control.
-4. Add macOS setup notes and performance instrumentation.
-5. Make the first intentional commit before creating the GitHub repo.
+4. Run the `RecViewer` spectrogram backend lab and compare current versus STFT-based paths.
+5. Add macOS setup notes and performance instrumentation.
+6. Make the first intentional commit before creating the GitHub repo.
 
 ## Status
 

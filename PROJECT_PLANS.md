@@ -88,6 +88,8 @@ Figure out what is slow when opening the database, loading recordings, and launc
 - pre-index recordings once instead of rescanning directories repeatedly
 - defer heavy plots until the user requests them
 - avoid loading derived products if they are not visible yet
+- benchmark alternative `RecViewer` spectrogram backends before changing the viewer contract
+- prioritize a cheap whole-record overview spectrogram plus a higher-detail zoom spectrogram
 
 ### Deliverables
 
@@ -111,6 +113,8 @@ Turn performance findings into concrete engineering work.
 - Save intermediate artifacts in a faster machine-friendly format where helpful.
 - Reduce repeated conversions from raw files.
 - Break monolithic constructors into staged loading steps.
+- replace the current per-channel full-length spectrogram loop with a vectorized or overview-oriented backend
+- test `stft(...)` and exploratory GPU-backed overview paths before attempting a larger viewer clone
 
 ### Success Criteria
 
@@ -134,6 +138,10 @@ Decide whether to polish the current workflow or redesign parts of it.
 - visible loading progress and cancellation
 - cached session resume
 - clearer error messages for missing data and path issues
+- raw EEG QC dashboard that separates pair-level review from block-level stability review
+- left/right asymmetry summaries so paired electrodes are not treated only as unrelated channels
+- explicit clipping, flatline, drift, and common-mode artifact checks for raw EEG
+- compact spectrogram thumbnails tied to the QC dashboard for fast event-context review
 
 ### Bigger Revamp Ideas
 
@@ -248,6 +256,9 @@ Good if you want a cleaner long-term project.
 - Audit Windows-specific paths in the MATLAB code.
 - Write a `.gitignore` for a root repo.
 - Add basic timing instrumentation around startup and record loading.
+- benchmark `RecViewer` spectrogram backend variants on the local 016A fixture.
+- document the current raw-vs-filtered `4x3` dashboard and the next high-value QC additions in [EEG_QC_DASHBOARD_NEXT_STEPS.md](/Users/benjamin/Downloads/AnimalData/EEG_QC_DASHBOARD_NEXT_STEPS.md)
+- prioritize a second-generation EEG dashboard around time stability, left/right asymmetry, clipping or flatline detection, and raw-minus-filtered residual views
 - Decide whether your Git repo should include the nested MATLAB repo history or start as a clean wrapper project.
 
 ## Notes
