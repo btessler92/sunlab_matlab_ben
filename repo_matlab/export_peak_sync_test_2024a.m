@@ -221,8 +221,12 @@ function outputs = render_sync_test_video_local(block_name, raw_store, eeg_store
     drawnow limitrate nocallbacks;
     frame_rgb = print(fig, '-RGBImage', '-r110');
     imwrite(frame_rgb, fullfile(frame_tmpdir, sprintf('frame_%06d.png', ii)));
+    if ii == 1 || ii == numel(t_rel) || mod(ii, 10) == 0
+      fprintf('  rendering frame %d / %d (t=%+.1f s)\n', ii, numel(t_rel), cur_rel);
+    end
   end
 
+  fprintf('  encoding %d rendered frames with ffmpeg\n', numel(t_rel));
   encode_cmd = sprintf('%s -y -framerate %g -i %s -vf %s -c:v libx264 -pix_fmt yuv420p -movflags +faststart %s', ...
     shell_quote_local(ffmpeg_path), fps_out, shell_quote_local(fullfile(frame_tmpdir, 'frame_%06d.png')), ...
     shell_quote_local('pad=ceil(iw/2)*2:ceil(ih/2)*2'), shell_quote_local(video_path));
