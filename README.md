@@ -87,6 +87,33 @@ Recommended first pass for GitHub:
 5. Add macOS setup notes and performance instrumentation.
 6. Make the first intentional commit before creating the GitHub repo.
 
+## v4 Sync Video Helpers
+
+For the new `v4` sync-video path, we copied the validated timing/geometry work into separately named entry points so the older `v3` flow stays available:
+
+- `repo_matlab/export_peak_sync_test_v4_2024a.m` is the v4 exporter. It keeps the existing Cam1/Cam2 frame-map selection and AVI decode path from v3, but moves the deterministic timing, center-based red-bar placement, and explicit geometry metadata into the new `sync_test_v4` outputs.
+- `scripts/v4_sync_video_troubleshoot.sh` is the isolated wrapper for full runs or preview runs. Its defaults are now `--short-window "+120/-120"` and `--long-window "+1800/-1800"`.
+- `scripts/v4_sync_video_benchmark.py` and `scripts/benchmark_v4_sync_video.sh` validate the exported bar centers against metadata using the v4 sidecar schema.
+- `scripts/audit_v4_sync_geometry.py` traces the same geometry from static MATLAB PNG pixels to final MP4 pixels, including the `-120`, `0`, `+120`, and `+/-1800` landmarks.
+- `repo_matlab/compare_v4_camera_selection_oracle_2024a.m` is the regression helper for confirming that v4 still matches the original exact nearest-frame camera-selection oracle.
+- v4 metadata keeps the explicit bar-center geometry, per-frame camera target/selection timing, `output_fps`, and `bar_thickness_px` so preview, metadata, and final FFmpeg overlay math stay aligned.
+
+Example full v4 run with the new defaults:
+```
+./scripts/v4_sync_video_troubleshoot.sh \
+  --no-benchmark \
+  --no-temp-home \
+  --no-kill-services
+```
+
+Example preview + validation run:
+```
+./scripts/v4_sync_video_troubleshoot.sh \
+  --max-output-frames 10 \
+  --bench-sample 10 \
+  --keep-temp
+```
+
 ## v3 Sync Video Helpers
 
 For the v3 sync-video export flow, we added post-run checking tooling:
